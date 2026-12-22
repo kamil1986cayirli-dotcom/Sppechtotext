@@ -1,0 +1,30 @@
+# Ses Çözümleme
+
+Ses kayıtlarını metne çeviren Streamlit uygulaması. Çevrimdışı Whisper (faster-whisper) kullanır; API anahtarı gerekmez.
+
+## Özellikler
+
+- ffmpeg'in tanıdığı tüm ses biçimleri ve videoların sesi, dosya başına 500 MB'a kadar
+- Birden fazla dosya ve mikrofon kaydı
+- Bölüm bölüm dinleme, modelin emin olmadığı yerlerin işaretlenmesi
+- TXT, Excel (CSV) ve altyazı (SRT) çıktısı
+
+## Bilgisayarda çalıştırma
+
+Python 3.10+ ve ffmpeg gerekir (Windows: `winget install ffmpeg`, Mac: `brew install ffmpeg`).
+
+    pip install -r requirements.txt
+    streamlit run app.py
+
+Seçilen model ilk kullanımda bir kez indirilir, sonra internet gerekmez.
+
+## Streamlit Cloud
+
+New App → bu repo → `app.py`. "En doğru" seçeneği ücretsiz sunucunun belleğine sığmayabilir.
+Uygulama buluttaysa kayıtlar da o sunucuya yüklenir. Kişisel veri içeren kayıtları kurum içi bir bilgisayarda çözümleyin.
+
+## Dosyalar
+
+- `app.py`: ekran
+- `ses_motoru.py`: ses okuma, çözümleme, dışa aktarma
+- `.streamlit/config.toml`: renkler ve yükleme sınırı
