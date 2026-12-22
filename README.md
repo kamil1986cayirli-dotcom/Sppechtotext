@@ -1,35 +1,46 @@
 # Ses Çözümleme
 
-Ses kayıtlarını metne çeviren Streamlit uygulaması. Çevrimdışı Whisper (faster-whisper) kullanır; API anahtarı gerekmez.
+Çağrı kayıtlarını metne çevirir, konusunu belirler ve ilgili şeflik için destek kaydı hazırlar.
+Konuşma tanıma faster-whisper ile yerelde çalışır.
 
-## Özellikler
+## Kurulum
 
-- ffmpeg'in tanıdığı tüm ses biçimleri ve videoların sesi, dosya başına 500 MB'a kadar
-- Birden fazla dosya ve mikrofon kaydı
-- Çift kanallı santral kayıtlarında operatör ve arayanı ayırma
-- Bölüm bölüm dinleme, modelin emin olmadığı yerlerin işaretlenmesi
-- Arıza, şikâyet ve talepler için destek kaydı oluşturma ve ilgili şefliğe yönlendirme
-- TXT, Excel (CSV) ve altyazı (SRT) çıktısı
+Gereksinimler: Python 3.10+, ffmpeg
 
-## Bilgisayarda çalıştırma
+| | Kurulum | Çalıştırma |
+|---|---|---|
+| macOS / Linux | `./setup.sh` | `./run.sh` |
+| Windows | `setup.bat` | `run.bat` |
 
-Python 3.10+ ve ffmpeg gerekir (Windows: `winget install ffmpeg`, Mac: `brew install ffmpeg`).
+Uygulama http://localhost:8501 adresinde açılır. Model ilk çözümlemede indirilir
+(`large-v3-turbo`, yaklaşık 1,6 GB); sonrasında internet gerekmez.
 
-    pip install -r requirements.txt
-    streamlit run app.py
+## Yapı
 
-Seçilen model ilk kullanımda bir kez indirilir, sonra internet gerekmez.
+```
+app.py                  Streamlit arayüzü
+core/audio.py           Dosya okuma, kanal ayrımı
+core/transcription.py   Konuşma tanıma
+core/rules.py           Konu ve birim kuralları
+core/models.py          Oturum tipleri
+core/ticketing.py       Destek kaydı üretimi
+core/export.py          TXT, CSV, SRT çıktıları
+```
 
-## Streamlit Cloud
+## Yönlendirme
 
-New App → bu repo → `app.py`. Bellek yetmezse kaliteyi "Dengeli" yapın.
-Uygulama buluttaysa kayıtlar da o sunucuya yüklenir. Kişisel veri içeren kayıtları kurum içi bir bilgisayarda çözümleyin.
+Konular ve sorumlu birimler `core/rules.py` içindeki `TOPICS` sözlüğünde tanımlıdır.
+Birimi `None` olan konular otomatik açılmaz, ekranda elle yönlendirilir.
 
-## Dosyalar
+## Test
 
-- `app.py`: ekran
-- `ses_motoru.py`: ses okuma, çözümleme, dışa aktarma
-- `kayit.py`: konu, birim ve öncelik kuralları. Yeni konu eklemek için `KONULAR` listesini düzenleyin
-- `.streamlit/config.toml`: renkler ve yükleme sınırı
+```
+pip install -r requirements-dev.txt
+pytest
+```
 
-Destek kayıtları şimdilik yalnızca ekranda tutulur; kurumun talep sistemine bağlantı henüz yok.
+## Bilinen sınırlar
+
+- Operatör ve arayan ayrımı yalnızca tarafların ayrı kanala kaydedildiği stereo dosyalarda çalışır.
+- Destek kayıtları oturumda tutulur; talep sistemi entegrasyonu yoktur.
+- Giriş kontrolü yoktur. Gerçek kayıtlar yalnızca kurum ağı içinde işlenmelidir.

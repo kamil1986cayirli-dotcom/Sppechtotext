@@ -1,0 +1,12 @@
+.block-container {max-width: 1080px; padding-top: 3rem;}
+h1 {letter-spacing: -.02em; padding-bottom: 0 !important;}
+/* st.file_uploader metinleri yerelleştirilemiyor */
+[data-testid="stFileUploaderDropzone"] {padding: 1.75rem; border: 1.5px dashed #9DB4B2;}
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span,
+[data-testid="stFileUploaderDropzoneInstructions"] small {font-size: 0 !important;}
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span::after {
+  content: "Ses dosyalarını buraya sürükleyin"; font-size: 1rem;}
+[data-testid="stFileUploaderDropzoneInstructions"] small::after {
+  content: "Dosya başına en fazla 500 MB"; font-size: .875rem;}
+[data-testid="stFileUploaderDropzone"] > button {font-size: 0 !important;}
+[data-testid="stFileUploaderDropzone"] > button::after {content: "Dosya seç"; font-size: 1rem;}
