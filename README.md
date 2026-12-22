@@ -6,6 +6,7 @@ Ses kayıtlarını metne çeviren Streamlit uygulaması. Çevrimdışı Whisper 
 
 - ffmpeg'in tanıdığı tüm ses biçimleri ve videoların sesi, dosya başına 500 MB'a kadar
 - Birden fazla dosya ve mikrofon kaydı
+- Çift kanallı santral kayıtlarında operatör ve arayanı ayırma
 - Bölüm bölüm dinleme, modelin emin olmadığı yerlerin işaretlenmesi
 - TXT, Excel (CSV) ve altyazı (SRT) çıktısı
 
@@ -20,7 +21,7 @@ Seçilen model ilk kullanımda bir kez indirilir, sonra internet gerekmez.
 
 ## Streamlit Cloud
 
-New App → bu repo → `app.py`. "En doğru" seçeneği ücretsiz sunucunun belleğine sığmayabilir.
+New App → bu repo → `app.py`. Bellek yetmezse kaliteyi "Dengeli" yapın.
 Uygulama buluttaysa kayıtlar da o sunucuya yüklenir. Kişisel veri içeren kayıtları kurum içi bir bilgisayarda çözümleyin.
 
 ## Dosyalar
