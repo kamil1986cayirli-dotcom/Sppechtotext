@@ -8,6 +8,7 @@ Ses kayıtlarını metne çeviren Streamlit uygulaması. Çevrimdışı Whisper 
 - Birden fazla dosya ve mikrofon kaydı
 - Çift kanallı santral kayıtlarında operatör ve arayanı ayırma
 - Bölüm bölüm dinleme, modelin emin olmadığı yerlerin işaretlenmesi
+- Arıza, şikâyet ve talepler için destek kaydı oluşturma ve ilgili şefliğe yönlendirme
 - TXT, Excel (CSV) ve altyazı (SRT) çıktısı
 
 ## Bilgisayarda çalıştırma
@@ -28,4 +29,7 @@ Uygulama buluttaysa kayıtlar da o sunucuya yüklenir. Kişisel veri içeren kay
 
 - `app.py`: ekran
 - `ses_motoru.py`: ses okuma, çözümleme, dışa aktarma
+- `kayit.py`: konu, birim ve öncelik kuralları. Yeni konu eklemek için `KONULAR` listesini düzenleyin
 - `.streamlit/config.toml`: renkler ve yükleme sınırı
+
+Destek kayıtları şimdilik yalnızca ekranda tutulur; kurumun talep sistemine bağlantı henüz yok.

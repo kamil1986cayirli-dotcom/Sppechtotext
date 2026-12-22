@@ -6,6 +6,7 @@ from pathlib import Path
 import streamlit as st
 from faster_whisper import WhisperModel
 
+import kayit as destek
 import ses_motoru as motor
 
 KALITE = {
@@ -55,10 +56,12 @@ with st.sidebar:
                                help="Yükseldikçe doğruluk biraz artabilir, işlem yavaşlar.")
         hesap = st.selectbox("Hesaplama türü", ["int8", "float32"],
                              help="int8 daha hızlıdır ve daha az bellek kullanır.")
+    otomatik = st.toggle("Destek kaydını otomatik aç", True,
+                         help="Birimi belli olan arıza, şikâyet ve talepler için çözümleme biter bitmez kayıt açılır.")
 ayarlar = (kalite, dil, baglam.strip(), sessizlik, hassasiyet, hesap)
 
 st.title("Ses Çözümleme")
-st.markdown("Kayıtlarınızı metne çevirin, dinleyerek kontrol edin ve indirin.")
+st.markdown("Çağrıları metne çevirin, destek kaydını ilgili şefliğe otomatik açın.")
 
 sekme_dosya, sekme_mikrofon = st.tabs(["Dosya yükle", "Mikrofonla kaydet"])
 with sekme_dosya:
@@ -80,6 +83,25 @@ if not dosyalar:
     st.info("Kayıtlar uygulamanın çalıştığı sunucuda çözümlenir, harici bir yapay zekâ servisine "
             "gönderilmez.", icon=":material/lock:")
     st.stop()
+
+
+def konusmaci_adlari(bolumler, degistir: bool) -> dict[int, str]:
+    """İlk konuşan operatör sayılır. Konuşmacılar ayrı kanalda değilse boş döner."""
+    if not bolumler or bolumler[0].kanal is None:
+        return {}
+    ilk = bolumler[0].kanal
+    operator = 1 - ilk if degistir else ilk
+    return {operator: "Operatör", 1 - operator: "Arayan"}
+
+
+def kayit_ac(k: destek.Kayit):
+    sira = st.session_state.get("kayit_sirasi", 0) + 1
+    st.session_state["kayit_sirasi"] = sira
+    k.no = f"K-{sira:03d}"
+
+
+def kayit_hazirla(bolumler, adlar) -> destek.Kayit:
+    return destek.olustur([(adlar.get(b.kanal, ""), b.metin) for b in bolumler])
 
 
 def dosyayi_isle(model, ad: str, dosya, durum) -> dict:
@@ -122,7 +144,16 @@ if st.button(etiket, type="primary", disabled=not bekleyen):
         for kimlik, ad, dosya in bekleyen:
             durum = st.progress(0.0)
             try:
-                sonuclar[kimlik] = dosyayi_isle(model, ad, dosya, durum)
+                eski_no = sonuclar.get(kimlik, {}).get("kayit", destek.Kayit()).no
+                sonuc = dosyayi_isle(model, ad, dosya, durum)
+                k = kayit_hazirla(sonuc["bolumler"], konusmaci_adlari(sonuc["bolumler"], False))
+                if eski_no:
+                    k.no = eski_no  # yeniden çözümlenen dosya ikinci bir kayıt açmasın
+                elif otomatik and k.otomatik_acilabilir:
+                    kayit_ac(k)
+                sonuc["kayit"], sonuc["kayit_yonu"] = k, False
+                sonuclar[kimlik] = sonuc
+                st.session_state.pop(f"degistir-{kimlik}", None)
             except motor.SesHatasi as hata:
                 sonuclar[kimlik] = {"hata": str(hata), "ayarlar": ayarlar}
             except Exception as hata:  # bir dosyadaki sorun diğerlerini durdurmasın
@@ -162,17 +193,47 @@ if dil is None:
 st.caption(" · ".join(ozet))
 
 oynatici = st.empty()
-adlar, degistir = {}, False
+degistir = False
 if bolumler[0].kanal is not None:
     degistir = st.toggle("Operatör ve arayanı yer değiştir", key=f"degistir-{secili}",
                          help="Çağrıda ilk konuşan operatör sayılır. Yanlışsa açın. "
                               "Metindeki elle düzeltmeleriniz sıfırlanır.")
-    ilk = bolumler[0].kanal
-    operator = 1 - ilk if degistir else ilk
-    adlar = {operator: "Operatör", 1 - operator: "Arayan"}
-sekme_metin, sekme_zaman = st.tabs(
-    ["Metin", f"Bölümler ({supheli} kontrol edilecek)" if supheli else "Bölümler"])
+adlar = konusmaci_adlari(bolumler, degistir)
+if s["kayit_yonu"] != degistir:  # konuşmacılar değişince sorunu anlatan kişi de değişir
+    no = s["kayit"].no
+    s["kayit"], s["kayit_yonu"] = kayit_hazirla(bolumler, adlar), degistir
+    s["kayit"].no = no
+sekme_kayit, sekme_metin, sekme_zaman = st.tabs(
+    ["Destek kaydı", "Metin", f"Bölümler ({supheli} kontrol edilecek)" if supheli else "Bölümler"])
 surum = f"{secili}-{hash(s['ayarlar'])}-{degistir}"
+
+with sekme_kayit:
+    k = s["kayit"]
+    if k.no:
+        st.success(f"**{k.no}** açıldı: {k.birim}", icon=":material/check_circle:")
+    else:
+        st.warning(f"Kayıt açılmadı. {k.gerekce or 'Otomatik açma kapalı.'} "
+                   "Gerekiyorsa birimi seçip kaydı açın.", icon=":material/pending:")
+
+    def alan(yer, tur, etiket: str, ozellik: str, **ek):
+        """Kutudaki düzeltmeyi kayda yazar; başka dosyaya geçince düzeltme kaybolmaz."""
+        anahtar = f"{ozellik}-{surum}"
+        if anahtar not in st.session_state:
+            st.session_state[anahtar] = getattr(k, ozellik) or (None if "options" in ek else "")
+        setattr(k, ozellik, getattr(yer, tur)(etiket, key=anahtar, **ek) or "")
+
+    alan(st, "text_input", "Başlık", "baslik")
+    a, b, c = st.columns(3)
+    alan(a, "selectbox", "Birim", "birim", options=destek.BIRIMLER, placeholder="Birim seçin")
+    alan(b, "selectbox", "Konu", "konu", options=[*destek.KONULAR, "Diğer"])
+    alan(c, "selectbox", "Tür", "tur", options=destek.TURLER)
+    alan(a, "selectbox", "Öncelik", "oncelik", options=destek.ONCELIKLER)
+    alan(b, "text_input", "Otopark", "otopark")
+    alan(c, "text_input", "Plaka", "plaka")
+    alan(st, "text_area", "Kayıt içeriği", "aciklama", height=340)
+    if not k.no and st.button("Kaydı aç", type="primary", disabled=not k.birim):
+        kayit_ac(k)
+        st.rerun()
 
 with sekme_metin:
     metin = st.text_area("Metin", motor.duz_metin(bolumler, adlar), height=360, key=f"metin-{surum}",
@@ -204,3 +265,18 @@ with sekme_zaman:
 satir = tablo.selection.rows
 oynatici.audio(s["mp3"], format="audio/mpeg",
                start_time=int(bolumler[satir[0]].baslangic) if satir else 0, autoplay=bool(satir))
+
+acilan = [(ad, sonuclar[kimlik]["kayit"]) for kimlik, ad in hazir.items() if sonuclar[kimlik]["kayit"].no]
+if acilan:
+    acilan.sort(key=lambda x: x[1].no)
+    st.divider()
+    st.subheader(f"Açılan kayıtlar ({len(acilan)})")
+    st.dataframe(
+        {"No": [k.no for _, k in acilan], "Birim": [k.birim for _, k in acilan],
+         "Öncelik": [k.oncelik for _, k in acilan], "Başlık": [k.baslik for _, k in acilan],
+         "Plaka": [k.plaka for _, k in acilan]},
+        hide_index=True, use_container_width=True)
+    st.download_button("Kayıtları indir (Excel, CSV)", destek.kayitlar_csv(acilan), "destek_kayitlari.csv",
+                       "text/csv", icon=":material/download:")
+    st.caption("Kayıtlar şimdilik yalnızca bu ekranda tutulur, sayfa yenilenince silinir. "
+               "Kurumun talep sistemine henüz gönderilmiyor.")
