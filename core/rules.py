@@ -1,4 +1,3 @@
-"""Yönlendirme kuralları. Kalıplar küçük harfe çevrilmiş metinde kelime başından aranır."""
 import re
 
 HARDWARE = "Donanım Şefliği"
@@ -6,7 +5,7 @@ IT_OPERATIONS = "Bilgi İşlem Şefliği"
 INFORMATION_SYSTEMS = "Bilgi Sistemleri Şefliği"
 UNITS = [HARDWARE, IT_OPERATIONS, INFORMATION_SYSTEMS]
 
-# konu: (sorumlu birim, kalıp). Birimi None olan konular elle yönlendirilir.
+# konu: (birim, regex) - birimi None olanlar elle atanır
 TOPICS: dict[str, tuple[str | None, str]] = {
     "Bariyer": (HARDWARE, r"bariyer|kollu geçiş|turnike"),
     "Kamera": (HARDWARE, r"kamera"),

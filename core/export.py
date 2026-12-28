@@ -2,7 +2,7 @@ import csv
 import io
 from collections.abc import Iterable
 
-from core.ticketing import Ticket
+from core.jobs import Job
 from core.transcription import Segment
 
 
@@ -34,14 +34,14 @@ def segments_to_csv(segments: list[Segment], speakers: dict[int, str]) -> bytes:
     )
 
 
-def tickets_to_csv(tickets: list[tuple[str, Ticket]]) -> bytes:
+def jobs_to_csv(jobs: list[Job]) -> bytes:
     return _csv(
-        ["Kayıt no", "Birim", "Öncelik", "Tür", "Konu", "Otopark", "Plaka",
-         "Başlık", "Not", "Kayıt içeriği", "Ses dosyası"],
+        ["Kayıt no", "Kaynak", "Durum", "Şeflik", "Öncelik", "Tür", "Konu", "Otopark", "Plaka",
+         "Başlık", "Özet", "Not", "Kayıt içeriği", "Çözüm notu", "Cevap"],
         (
-            [t.number, t.unit, t.priority, t.type, t.topic, t.car_park, t.plate,
-             t.title, t.note, t.description, filename]
-            for filename, t in tickets
+            [j.reference, j.source, j.status, j.unit, j.priority, j.type, j.topic, j.car_park,
+             j.plate, j.title, j.summary, j.note, j.body, j.resolution, j.reply]
+            for j in jobs
         ),
     )
 
@@ -52,7 +52,7 @@ def _srt_time(seconds: float) -> str:
 
 
 def _csv(header: list[str], rows: Iterable[list[str]]) -> bytes:
-    """Türkçe Excel ayracı ve UTF-8 BOM ile yazar."""
+    # Excel TR: ; ayraç, BOM şart
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(header)
@@ -61,5 +61,5 @@ def _csv(header: list[str], rows: Iterable[list[str]]) -> bytes:
 
 
 def _escape(cell: str) -> str:
-    # CSV injection
+    # formül olarak çalışmasın
     return f"'{cell}" if cell.startswith(("=", "+", "-", "@")) else cell

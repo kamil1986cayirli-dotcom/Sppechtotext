@@ -4,7 +4,6 @@ from html.parser import HTMLParser
 
 SUBJECT = re.compile(r"(\d+-\d+)\s+nolu\s+çözüm merkezi başvurunuz hakkında", re.IGNORECASE)
 
-# Şikâyet metnini taşıyan alan başlıkları; bulunamazsa gövdenin tamamı kullanılır.
 _CONTENT_LABEL = re.compile(
     r"^\s*(?:başvuru|talep|şikayet|şikâyet)?\s*"
     r"(?:detayı|detay|içeriği|içerik|metni|açıklaması|açıklama|konusu ve içeriği)\s*:\s*(.*)$",
@@ -39,10 +38,10 @@ def parse(subject: str, body: str) -> Complaint:
     plain = plain.replace("\r\n", "\n").strip()
     if not plain:
         raise ComplaintError("E-posta gövdesi boş.")
-    return Complaint(match.group(1), subject.strip(), plain, _extract_content(plain))
+    return Complaint(match.group(1), subject.strip(), plain, extract_content(plain))
 
 
-def _extract_content(body: str) -> str:
+def extract_content(body: str) -> str:
     lines = body.split("\n")
     for index, line in enumerate(lines):
         if match := _CONTENT_LABEL.match(line):

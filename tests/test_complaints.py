@@ -2,8 +2,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
-from core import complaint, config, reply
-from core.jobs import JobError, JobStore, Status
+from core import complaint, config, export, reply, ticketing
+from core.jobs import CALL, JobError, JobStore, Status
 from core.rules import HARDWARE
 
 SENDER = "Çözüm Merkezi <cozummerkezi@ibb.gov.tr>"
@@ -137,3 +137,24 @@ def test_approved_reply_cannot_be_resolved_again(client, store):
     store.approve(job_id, "Cevap")
     with pytest.raises(JobError):
         reply.resolve(store, job_id, "Başka")
+
+
+def test_call_job_closes_without_reply(client, store):
+    ticket = ticketing.build([("Arayan", "Bariyer açılmıyor.")])
+    job = store.create_from_call("cagri.wav", ticket)
+    assert (job.reference, job.source, job.unit) == ("K-001", CALL, HARDWARE)
+
+    reply.resolve(store, job.id, "Motor değişti.")
+    assert store.get(job.id).status == Status.CLOSED
+    assert client.post("/replies/claim").json() == []
+
+    store.reopen(job.id)
+    assert store.get(job.id).status == Status.IN_PROGRESS
+
+
+def test_jobs_are_exported_together(store):
+    store.create(complaint.parse(SUBJECT, BODY))
+    store.create_from_call("cagri.wav", ticketing.build([("Arayan", "Bariyer açılmıyor.")]))
+    content = export.jobs_to_csv(store.all()).decode("utf-8-sig")
+    assert "1-10000000001;153" in content
+    assert "K-002;Çağrı" in content

@@ -61,7 +61,6 @@ def _convert(segments, channel: int | None) -> Iterator[Segment]:
 
 
 def _split_turns(words) -> Iterator[list]:
-    """Karşı taraf araya girdiğinde sıranın bozulmaması için uzun duraklardan böler."""
     turn = []
     for word in words:
         if turn and word.start - turn[-1].end > TURN_GAP:
@@ -73,7 +72,7 @@ def _split_turns(words) -> Iterator[list]:
 
 
 def speaker_names(segments: list[Segment], swapped: bool = False) -> dict[int, str]:
-    """İlk konuşan operatör kabul edilir. Tek kanallı kayıtta boş döner."""
+    # ilk konuşan operatör
     if not segments or segments[0].channel is None:
         return {}
     operator = segments[0].channel

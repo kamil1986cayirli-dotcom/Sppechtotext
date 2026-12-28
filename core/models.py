@@ -1,4 +1,3 @@
-"""Oturumda saklanan tipler. app.py her etkileşimde yeniden yürütüldüğü için burada tutulur."""
 from dataclasses import dataclass
 
 from core.ticketing import Ticket
@@ -22,4 +21,5 @@ class Result:
     elapsed: float = 0.0
     language: str = ""
     ticket: Ticket | None = None
+    job_id: int | None = None
     swapped: bool = False

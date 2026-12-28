@@ -13,7 +13,6 @@ _MENTIONED, _REPORTED = 1, 2
 
 @dataclass
 class Ticket:
-    number: str = ""
     unit: str = ""
     type: str = "Bilgi"
     topic: str = rules.OTHER_TOPIC
@@ -28,18 +27,13 @@ class Ticket:
     hold_reason: str = ""
 
     @property
-    def is_open(self) -> bool:
-        return bool(self.number)
-
-    @property
     def can_auto_open(self) -> bool:
         return bool(self.unit) and self.type != "Bilgi"
 
 
 def build(turns: list[tuple[str, str]]) -> Ticket:
-    """(konuşan, metin) sırasından kaydın sınıflandırmasını üretir."""
     sentences = _sentences(turns)
-    # Operatörün karşılama cümleleri konu tespitini yanıltmasın diye dışarıda bırakılır.
+    # operatör cümleleri konu tespitine girmiyor
     caller = [text for speaker, text in sentences if speaker != OPERATOR]
     caller_text = normalize(" ".join(caller))
     full_text = " ".join(text for _, text in sentences)
@@ -123,7 +117,6 @@ def _find_car_park(text: str) -> str:
 
 
 def _summarize(sentences: list[str]) -> str:
-    """Sorunu en iyi anlatan en fazla iki cümleyi özgün sırasıyla seçer."""
     topics = "|".join(pattern for _, pattern in rules.TOPICS.values())
 
     def weight(sentence: str) -> int:
@@ -154,7 +147,7 @@ def _hold_reason(ticket: Ticket) -> str:
     if ticket.topic == rules.OTHER_TOPIC:
         return "Metinde bilinen bir konu bulunamadı."
     if not ticket.unit:
-        return f"“{ticket.topic}” konusu üç şeflikten birine tanımlı değil."
+        return f"'{ticket.topic}' konusu üç şeflikten birine tanımlı değil."
     if ticket.type == "Bilgi":
         return "Arıza, şikâyet veya talep ifadesi bulunamadı."
     return ""

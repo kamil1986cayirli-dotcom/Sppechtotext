@@ -8,6 +8,7 @@ import streamlit as st
 from faster_whisper import WhisperModel
 
 from core import audio, export, rules, ticketing, transcription
+from core.jobs import JobError, JobStore
 from core.models import Result, Settings
 from core.ticketing import Ticket
 from core.transcription import Options, Segment
@@ -23,7 +24,6 @@ LANGUAGES = {
     "Türkçe": "tr", "İngilizce": "en", "Almanca": "de", "Arapça": "ar", "Otomatik algıla": None,
 }
 VOCABULARY = "otopark, bariyer, plaka, abonelik, ödeme, arıza, şikâyet kaydı"
-STYLE = Path(__file__).resolve().parent.parent / "style.css"
 
 
 @st.cache_resource(max_entries=1, show_spinner=False)
@@ -38,10 +38,16 @@ def draft_ticket(segments: list[Segment], swapped: bool = False) -> Ticket:
     return ticket
 
 
-def open_ticket(ticket: Ticket) -> None:
-    sequence = st.session_state.get("ticket_sequence", 0) + 1
-    st.session_state["ticket_sequence"] = sequence
-    ticket.number = f"K-{sequence:03d}"
+def open_job(store: JobStore, name: str, result: Result) -> None:
+    result.job_id = store.create_from_call(name, result.ticket).id
+    st.session_state["job_id"] = result.job_id
+
+
+def sync_job(store: JobStore, result: Result) -> None:
+    try:
+        store.update(result.job_id, result.ticket)
+    except JobError:
+        logger.info("Kapanmış iş güncellenmedi: %s", result.job_id)
 
 
 def process(model, name: str, upload, settings: Settings, progress) -> Result:
@@ -112,8 +118,7 @@ def render_sidebar() -> tuple[Settings, bool]:
     return Settings(quality, compute_type, options), auto_open
 
 
-def render_inputs() -> list[tuple[str, str, object]]:
-    upload_tab, microphone_tab = st.tabs(["Dosya yükle", "Mikrofonla kaydet"])
+def render_inputs(upload_tab, microphone_tab) -> list[tuple[str, str, object]]:
     with upload_tab:
         uploads = st.file_uploader(
             "Ses dosyaları", accept_multiple_files=True, label_visibility="collapsed"
@@ -131,7 +136,9 @@ def render_inputs() -> list[tuple[str, str, object]]:
     return files
 
 
-def run_pending(files, results: dict[str, Result], settings: Settings, auto_open: bool) -> None:
+def run_pending(
+    files, results: dict[str, Result], settings: Settings, auto_open: bool, store: JobStore
+) -> None:
     pending = [f for f in files if f[0] not in results or results[f[0]].settings != settings]
     if not pending:
         label = "Tümü hazır"
@@ -163,25 +170,19 @@ def run_pending(files, results: dict[str, Result], settings: Settings, auto_open
             logger.exception("Çözümleme başarısız")
             result = Result(None, error="Çözümleme tamamlanamadı. Kaliteyi düşürüp deneyin.")
         else:
-            if previous and previous.ticket and previous.ticket.is_open:
-                result.ticket.number = previous.ticket.number
+            if previous and previous.job_id:
+                result.job_id = previous.job_id
+                sync_job(store, result)
             elif auto_open and result.ticket.can_auto_open:
-                open_ticket(result.ticket)
+                open_job(store, name, result)
             st.session_state.pop(f"swap-{file_id}", None)
         results[file_id] = result
         progress.empty()
     st.rerun()
 
 
-def render_ticket(ticket: Ticket, version: str) -> None:
-    if ticket.is_open:
-        st.success(f"**{ticket.number}** açıldı: {ticket.unit}", icon=":material/check_circle:")
-    else:
-        st.warning(
-            f"Kayıt açılmadı. {ticket.hold_reason or 'Otomatik açma kapalı.'} "
-            "Gerekiyorsa birimi seçip kaydı açın.",
-            icon=":material/pending:",
-        )
+def render_draft(store: JobStore, name: str, result: Result, version: str) -> None:
+    ticket = result.ticket
 
     def bind(widget, label: str, attribute: str, **kwargs) -> None:
         key = f"{attribute}-{version}"
@@ -202,8 +203,8 @@ def render_ticket(ticket: Ticket, version: str) -> None:
         st.caption(ticket.note)
     bind(st.text_area, "Kayıt içeriği", "description", height=340)
 
-    if not ticket.is_open and st.button("Kaydı aç", type="primary", disabled=not ticket.unit):
-        open_ticket(ticket)
+    if st.button("Kaydı aç", type="primary", disabled=not ticket.unit):
+        open_job(store, name, result)
         st.rerun()
 
 
@@ -224,7 +225,7 @@ def render_segments(
 ) -> int | None:
     st.caption(
         "Bir satırın solundaki kutuyu işaretleyin, kayıt o andan çalsın. "
-        "“Kontrol edin” yazan bölümlerde modelin güveni düşük."
+        "'Kontrol edin' yazan bölümlerde modelin güveni düşük."
     )
     columns = {"Zaman": [export.clock(s.start) for s in segments]}
     if speakers:
@@ -252,14 +253,14 @@ def render_segments(
     return next(iter(table.selection.rows), None)
 
 
-def render_result(file_id: str, name: str, result: Result) -> None:
+def render_result(store: JobStore, file_id: str, name: str, result: Result) -> None:
     st.subheader(name)
     segments = result.segments
     if not segments:
         st.audio(result.preview, format="audio/mpeg")
         st.warning(
             "Bu kayıtta konuşma bulunamadı. Ses kısıksa Gelişmiş ayarlardan "
-            "“Sessiz bölümleri atla” seçeneğini kapatıp yeniden deneyin."
+            "'Sessiz bölümleri atla' seçeneğini kapatıp yeniden deneyin."
         )
         return
 
@@ -281,19 +282,31 @@ def render_result(file_id: str, name: str, result: Result) -> None:
                  "Elle yaptığınız düzeltmeler sıfırlanır.",
         )
     if swapped != result.swapped:
-        number = result.ticket.number
         result.ticket = draft_ticket(segments, swapped)
-        result.ticket.number = number
         result.swapped = swapped
+        if result.job_id:
+            sync_job(store, result)
 
     speakers = transcription.speaker_names(segments, swapped)
     version = f"{file_id}-{hash(result.settings)}-{swapped}"
     stem = Path(name).stem
     review_count = sum(s.needs_review for s in segments)
     segments_label = f"Bölümler ({review_count} kontrol edilecek)" if review_count else "Bölümler"
-    ticket_tab, text_tab, segments_tab = st.tabs(["Destek kaydı", "Metin", segments_label])
-    with ticket_tab:
-        render_ticket(result.ticket, version)
+    if result.job_id:
+        job = store.get(result.job_id)
+        st.success(
+            f"**{job.reference}** açıldı: {job.unit}. Kayıt aşağıdaki iş listesinde.",
+            icon=":material/check_circle:",
+        )
+        text_tab, segments_tab = st.tabs(["Metin", segments_label])
+    else:
+        st.warning(
+            f"Kayıt açılmadı. {result.ticket.hold_reason or 'Otomatik açma kapalı.'}",
+            icon=":material/pending:",
+        )
+        text_tab, segments_tab, draft_tab = st.tabs(["Metin", segments_label, "Kayıt aç"])
+        with draft_tab:
+            render_draft(store, name, result, version)
     with text_tab:
         render_text(segments, speakers, stem, version)
     with segments_tab:
@@ -305,47 +318,14 @@ def render_result(file_id: str, name: str, result: Result) -> None:
     )
 
 
-def render_open_tickets(tickets: list[tuple[str, Ticket]]) -> None:
-    tickets = sorted(tickets, key=lambda item: item[1].number)
-    st.divider()
-    st.subheader(f"Açılan kayıtlar ({len(tickets)})")
-    st.dataframe(
-        [
-            {"No": t.number, "Birim": t.unit, "Öncelik": t.priority, "Başlık": t.title,
-             "Plaka": t.plate}
-            for _, t in tickets
-        ],
-        hide_index=True, use_container_width=True,
-    )
-    st.download_button(
-        "Kayıtları indir (Excel, CSV)", export.tickets_to_csv(tickets), "destek_kayitlari.csv",
-        "text/csv", icon=":material/download:",
-    )
-    st.caption(
-        "Kayıtlar yalnızca bu oturumda tutulur, sayfa yenilenince silinir. "
-        "Kurumun talep sistemine gönderilmez."
-    )
-
-
-def main() -> None:
-    st.html(f"<style>{STYLE.read_text(encoding='utf-8')}</style>")
-    settings, auto_open = render_sidebar()
-
-    st.title("Ses Çözümleme")
-    st.markdown("Çağrıları metne çevirin, destek kaydını ilgili şefliğe otomatik açın.")
-    files = render_inputs()
-
+def render(store: JobStore, files, settings: Settings, auto_open: bool) -> None:
     results: dict[str, Result] = st.session_state.setdefault("results", {})
     for file_id in results.keys() - {file_id for file_id, _, _ in files}:
         del results[file_id]
     if not files:
-        st.info(
-            "Kayıtlar uygulamanın çalıştığı sunucuda çözümlenir, harici bir servise gönderilmez.",
-            icon=":material/lock:",
-        )
         return
 
-    run_pending(files, results, settings, auto_open)
+    run_pending(files, results, settings, auto_open, store)
 
     ready = {}
     for file_id, name, _ in files:
@@ -361,11 +341,4 @@ def main() -> None:
     selected = next(iter(ready))
     if len(ready) > 1:
         selected = st.selectbox("Gösterilen kayıt", list(ready), format_func=ready.get)
-    render_result(selected, ready[selected], results[selected])
-
-    opened = [(name, results[i].ticket) for i, name in ready.items() if results[i].ticket.is_open]
-    if opened:
-        render_open_tickets(opened)
-
-
-main()
+    render_result(store, selected, ready[selected], results[selected])

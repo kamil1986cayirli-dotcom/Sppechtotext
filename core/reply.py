@@ -3,8 +3,8 @@ import re
 
 import httpx
 
-from core import config
-from core.jobs import Job, JobStore
+from core import complaint, config
+from core.jobs import CALL, Job, JobStore
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +32,14 @@ _PERSONAL_DATA = (
 
 
 def resolve(store: JobStore, job_id: int, resolution: str) -> None:
-    """İşi çözüldü olarak kapatır ve vatandaşa gidecek cevabı hazırlar."""
     resolution = resolution.strip()
     if not resolution:
         raise ValueError("Çözüm notu boş olamaz.")
-    text, source = draft(store.get(job_id), resolution)
+    job = store.get(job_id)
+    if job.source == CALL:
+        store.close(job_id, resolution)
+        return
+    text, source = draft(job, resolution)
     approved = config.AUTO_APPROVE and source == MODEL
     store.resolve(job_id, resolution, text, source, approved)
 
@@ -59,7 +62,7 @@ def mask(text: str) -> str:
 def _generate(job: Job, resolution: str) -> str:
     headers = {"Authorization": f"Bearer {config.LLM_API_KEY}"} if config.LLM_API_KEY else {}
     content = (
-        f"BAŞVURU NO: {job.reference}\n\nBAŞVURU:\n{mask(job.complaint)}\n\n"
+        f"BAŞVURU NO: {job.reference}\n\nBAŞVURU:\n{mask(complaint.extract_content(job.body))}\n\n"
         f"ÇÖZÜM NOTU:\n{mask(resolution)}"
     )
     response = httpx.post(

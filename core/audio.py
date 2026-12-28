@@ -29,7 +29,6 @@ class Audio:
 
 
 def load(source: Path, workdir: Path) -> Audio:
-    """Dosyayı 16 kHz örneklere çevirir. Taraflar ayrı kanaldaysa iki kanal döner."""
     channel_count = _probe_channels(source)
 
     mono = workdir / "mono.wav"
@@ -66,7 +65,7 @@ def _probe_channels(source: Path) -> int:
     )
     info = json.loads(output)
     formats = info.get("format", {}).get("format_name", "").split(",")
-    # Çalma listesi sunucudaki başka dosyalara referans verebilir.
+    # m3u8 vb. sunucudaki dosyaları okutabiliyor
     if PLAYLIST_FORMATS.intersection(formats):
         raise AudioError("Çalma listeleri desteklenmiyor.")
     if not info.get("streams"):

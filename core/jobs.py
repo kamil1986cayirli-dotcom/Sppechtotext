@@ -1,4 +1,5 @@
 import sqlite3
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from core import ticketing
 from core.complaint import Complaint
+from core.ticketing import Ticket
 
 
 class Status(StrEnum):
@@ -17,6 +19,11 @@ class Status(StrEnum):
     APPROVED = "Gönderime hazır"
     SENDING = "Gönderiliyor"
     SENT = "Cevaplandı"
+    CLOSED = "Kapandı"
+
+
+EDITABLE = (Status.OPEN, Status.IN_PROGRESS)
+MAIL, CALL = "153", "Çağrı"
 
 
 class JobError(Exception):
@@ -26,10 +33,10 @@ class JobError(Exception):
 @dataclass(frozen=True)
 class Job:
     id: int
+    source: str
     reference: str
     subject: str
     body: str
-    complaint: str
     summary: str
     title: str
     topic: str
@@ -50,10 +57,10 @@ class Job:
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL DEFAULT '153',
     reference TEXT NOT NULL UNIQUE,
     subject TEXT NOT NULL,
     body TEXT NOT NULL,
-    complaint TEXT NOT NULL,
     summary TEXT NOT NULL,
     title TEXT NOT NULL,
     topic TEXT NOT NULL,
@@ -81,27 +88,44 @@ class JobStore:
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(_SCHEMA)
+            if "source" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT '153'")
 
     def create(self, complaint: Complaint) -> tuple[Job, bool]:
-        """Aynı başvuru numarası ikinci kez gelirse mevcut iş döner."""
         ticket = ticketing.build([("", complaint.text)])
-        note = ticket.note if ticket.unit else (ticket.hold_reason or ticket.note)
-        now = _now()
+        ticket.description = complaint.body
+        ticket.note = ticket.note if ticket.unit else (ticket.hold_reason or ticket.note)
         with self._connect() as db:
-            cursor = db.execute(
-                "INSERT INTO jobs (reference, subject, body, complaint, summary, title, topic,"
-                " unit, type, priority, plate, car_park, note, status, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(reference) DO NOTHING",
-                (complaint.reference, complaint.subject, complaint.body, complaint.text,
-                 ticket.summary, ticket.title, ticket.topic, ticket.unit, ticket.type,
-                 ticket.priority, ticket.plate, ticket.car_park, note, Status.OPEN, now, now),
-            )
-            created = cursor.rowcount == 1
+            created = self._insert(db, MAIL, complaint.reference, complaint.subject, ticket)
             row = db.execute(
                 f"SELECT {_COLUMNS} FROM jobs WHERE reference = ?", (complaint.reference,)
             ).fetchone()
-        return Job(**row), created
+        return Job(**row), created is not None
+
+    def create_from_call(self, filename: str, ticket: Ticket) -> Job:
+        with self._connect() as db:
+            job_id = self._insert(db, CALL, uuid.uuid4().hex, filename, ticket)
+            db.execute("UPDATE jobs SET reference = ? WHERE id = ?", (f"K-{job_id:03d}", job_id))
+        return self.get(job_id)
+
+    def _insert(self, db, source: str, reference: str, subject: str, ticket: Ticket) -> int | None:
+        now = _now()
+        values = {
+            "source": source, "reference": reference, "subject": subject,
+            "status": Status.OPEN, "created_at": now, "updated_at": now, **_ticket_values(ticket),
+        }
+        cursor = db.execute(
+            f"INSERT INTO jobs ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})"
+            " ON CONFLICT(reference) DO NOTHING",
+            tuple(values.values()),
+        )
+        return cursor.lastrowid if cursor.rowcount == 1 else None
+
+    def update(self, job_id: int, ticket: Ticket) -> None:
+        self._change(job_id, EDITABLE, **_ticket_values(ticket))
+
+    def edit(self, job_id: int, **values: str) -> None:
+        self._change(job_id, EDITABLE, **values)
 
     def get(self, job_id: int) -> Job:
         with self._connect() as db:
@@ -116,27 +140,31 @@ class JobStore:
         return [Job(**row) for row in rows]
 
     def assign(self, job_id: int, unit: str) -> None:
-        self._transition(job_id, (Status.OPEN, Status.IN_PROGRESS), Status.IN_PROGRESS, unit=unit)
+        self._change(job_id, EDITABLE, status=Status.IN_PROGRESS, unit=unit)
+
+    def close(self, job_id: int, resolution: str) -> None:
+        self._change(job_id, EDITABLE, status=Status.CLOSED, resolution=resolution)
 
     def resolve(
         self, job_id: int, resolution: str, reply: str, source: str, approved: bool
     ) -> None:
-        self._transition(
-            job_id, (Status.OPEN, Status.IN_PROGRESS, Status.REVIEW),
-            Status.APPROVED if approved else Status.REVIEW,
+        self._change(
+            job_id, (*EDITABLE, Status.REVIEW),
+            status=Status.APPROVED if approved else Status.REVIEW,
             resolution=resolution, reply=reply, reply_source=source,
         )
 
     def approve(self, job_id: int, reply: str) -> None:
         if not reply.strip():
             raise JobError("Cevap metni boş olamaz.")
-        self._transition(job_id, (Status.REVIEW,), Status.APPROVED, reply=reply.strip())
+        self._change(job_id, (Status.REVIEW,), status=Status.APPROVED, reply=reply.strip())
 
     def reopen(self, job_id: int) -> None:
-        self._transition(job_id, (Status.REVIEW, Status.APPROVED), Status.IN_PROGRESS)
+        allowed = (Status.REVIEW, Status.APPROVED, Status.CLOSED)
+        self._change(job_id, allowed, status=Status.IN_PROGRESS)
 
     def claim_approved(self) -> list[Job]:
-        """Onaylı cevapları tek seferde devralır; aynı cevap iki kez gönderilmez."""
+        # SENDING: aynı cevap iki kez gitmesin
         with self._connect() as db:
             rows = db.execute(
                 f"UPDATE jobs SET status = ?, updated_at = ? WHERE status = ? RETURNING {_COLUMNS}",
@@ -145,13 +173,13 @@ class JobStore:
         return [Job(**row) for row in rows]
 
     def mark_sent(self, job_id: int) -> None:
-        self._transition(job_id, (Status.SENDING,), Status.SENT)
+        self._change(job_id, (Status.SENDING,), status=Status.SENT)
 
     def requeue(self, job_id: int) -> None:
-        self._transition(job_id, (Status.SENDING,), Status.APPROVED)
+        self._change(job_id, (Status.SENDING,), status=Status.APPROVED)
 
-    def _transition(self, job_id: int, allowed: tuple, target: Status, **values: str) -> None:
-        changes = {**values, "status": target, "updated_at": _now()}
+    def _change(self, job_id: int, allowed: tuple, **values: str) -> None:
+        changes = {**values, "updated_at": _now()}
         assignments = ", ".join(f"{name} = ?" for name in changes)
         marks = ", ".join("?" * len(allowed))
         with self._connect() as db:
@@ -161,7 +189,7 @@ class JobStore:
             )
         if cursor.rowcount == 0:
             job = self.get(job_id)
-            raise JobError(f"İş “{job.status}” durumunda, bu işlem yapılamaz.")
+            raise JobError(f"İş '{job.status}' durumunda, bu işlem yapılamaz.")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -172,6 +200,15 @@ class JobStore:
                 yield connection
         finally:
             connection.close()
+
+
+def _ticket_values(ticket: Ticket) -> dict[str, str]:
+    return {
+        "body": ticket.description, "summary": ticket.summary, "title": ticket.title,
+        "topic": ticket.topic, "unit": ticket.unit, "type": ticket.type,
+        "priority": ticket.priority, "plate": ticket.plate, "car_park": ticket.car_park,
+        "note": ticket.note,
+    }
 
 
 def _now() -> str:
