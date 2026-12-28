@@ -36,8 +36,9 @@ def test_wrong_password(protected):
 def test_trial_mode_opens_job(monkeypatch):
     monkeypatch.setattr(config, "BOARD_PASSWORD", "")
     app = AppTest.from_file(APP, default_timeout=30).run()
-    app.text_input[0].set_value("1-10000000001 Nolu Çözüm Merkezi Başvurunuz Hakkında")
-    next(t for t in app.text_area if t.label == "E-posta metni").set_value("Bariyer açılmıyor.")
+    next(t for t in app.text_area if t.label == "E-posta metni").set_value(
+        "BAŞVURU NO : 1-10000000001\nBAŞVURU AÇIKLAMASI : BARİYER AÇILMIYOR"
+    )
     next(b for b in app.button if b.label == "İş aç").click().run()
     assert not app.exception
     assert app.header[0].value == "İşler (1)"

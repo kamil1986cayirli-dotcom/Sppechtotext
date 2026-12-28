@@ -62,7 +62,7 @@ def mask(text: str) -> str:
 def _generate(job: Job, resolution: str) -> str:
     headers = {"Authorization": f"Bearer {config.LLM_API_KEY}"} if config.LLM_API_KEY else {}
     content = (
-        f"BAŞVURU NO: {job.reference}\n\nBAŞVURU:\n{mask(complaint.extract_content(job.body))}\n\n"
+        f"BAŞVURU NO: {job.reference}\n\nBAŞVURU:\n{mask(complaint.description(job.body))}\n\n"
         f"ÇÖZÜM NOTU:\n{mask(resolution)}"
     )
     response = httpx.post(

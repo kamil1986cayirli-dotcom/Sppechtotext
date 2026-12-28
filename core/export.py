@@ -12,6 +12,10 @@ def clock(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
 
 
+def day(value: str) -> str:
+    return ".".join(reversed(value.split("-"))) if value else ""
+
+
 def segments_to_srt(segments: list[Segment], speakers: dict[int, str]) -> str:
     blocks = []
     for index, segment in enumerate(segments, start=1):
@@ -36,11 +40,17 @@ def segments_to_csv(segments: list[Segment], speakers: dict[int, str]) -> bytes:
 
 def jobs_to_csv(jobs: list[Job]) -> bytes:
     return _csv(
-        ["Kayıt no", "Kaynak", "Durum", "Şeflik", "Öncelik", "Tür", "Konu", "Otopark", "Plaka",
-         "Başlık", "Özet", "Not", "Kayıt içeriği", "Çözüm notu", "Cevap"],
+        [
+            "Kayıt no", "Kaynak", "Durum", "Şeflik", "Öncelik", "Son tarih", "Tür", "Konu",
+            "153 konusu", "İlçe", "Otopark", "Plaka", "Başlık", "Özet", "Not", "Kayıt içeriği",
+            "Çözüm notu", "Cevap",
+        ],
         (
-            [j.reference, j.source, j.status, j.unit, j.priority, j.type, j.topic, j.car_park,
-             j.plate, j.title, j.summary, j.note, j.body, j.resolution, j.reply]
+            [
+                j.reference, j.source, j.status, j.unit, j.priority, day(j.due_at), j.type, j.topic,
+                j.category, j.district, j.car_park, j.plate, j.title, j.summary, j.note, j.body,
+                j.resolution, j.reply,
+            ]
             for j in jobs
         ),
     )

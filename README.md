@@ -23,7 +23,7 @@ kurum ağı dışında çalıştırmayın.
 
 E-posta metni ekrandan elle girilebilir ya da n8n ile otomatik alınır. n8n için `.env` içinde
 `API_KEY`, `BOARD_PASSWORD` ve `ORGANIZATION` dolu olmalı. `LLM_*` boşsa cevaplar şablondan
-üretilir.
+üretilir. Ad, TCKN, doğum tarihi, iletişim ve güvenlik no alanları kaydedilmez.
 
 Servis ayrıca başlatılır (port 8600):
 

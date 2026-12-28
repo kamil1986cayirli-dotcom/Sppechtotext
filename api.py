@@ -71,7 +71,7 @@ def receive(mail: IncomingMail, store: Store, response: Response) -> JobView:
     if parseaddr(mail.sender)[1].lower() != config.COMPLAINT_SENDER:
         raise HTTPException(422, "Gönderen adres tanımlı Çözüm Merkezi adresi değil.")
     try:
-        parsed = complaint.parse(mail.subject, mail.body)
+        parsed = complaint.parse(mail.body, mail.subject)
     except complaint.ComplaintError as error:
         raise HTTPException(422, str(error)) from error
     job, created = store.create(parsed)

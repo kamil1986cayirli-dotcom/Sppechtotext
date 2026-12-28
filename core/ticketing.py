@@ -2,13 +2,14 @@ import re
 from dataclasses import dataclass, field
 
 from core import rules
+from core.text import normalize
 
 TYPES = ["Arıza", "Şikâyet", "Arıza ve şikâyet", "Talep", "Bilgi"]
 PRIORITIES = ["Yüksek", "Normal"]
 OPERATOR = "Operatör"
 SUMMARY_SENTENCES = 2
 
-_MENTIONED, _REPORTED = 1, 2
+_MENTIONED, _REPORTED, _CATEGORY = 1, 2, 3
 
 
 @dataclass
@@ -31,7 +32,7 @@ class Ticket:
         return bool(self.unit) and self.type != "Bilgi"
 
 
-def build(turns: list[tuple[str, str]]) -> Ticket:
+def build(turns: list[tuple[str, str]], category: str = "") -> Ticket:
     sentences = _sentences(turns)
     # operatör cümleleri konu tespitine girmiyor
     caller = [text for speaker, text in sentences if speaker != OPERATOR]
@@ -39,6 +40,10 @@ def build(turns: list[tuple[str, str]]) -> Ticket:
     full_text = " ".join(text for _, text in sentences)
 
     topics = _rank_topics(caller)
+    has_problem = _REPORTED in topics.values() or _matches(rules.PROBLEM, caller_text)
+    for topic, (_, pattern) in rules.TOPICS.items():
+        if category and _matches(pattern, normalize(category)):
+            topics[topic] = _CATEGORY
     ranked = sorted(topics, key=topics.get, reverse=True)
     ticket = Ticket(
         priority="Yüksek" if _matches(rules.URGENT, caller_text) else "Normal",
@@ -48,10 +53,10 @@ def build(turns: list[tuple[str, str]]) -> Ticket:
     if ranked:
         ticket.topic = ranked[0]
         ticket.unit = rules.TOPICS[ranked[0]][0] or ""
-        ticket.related_topics = [t for t in ranked[1:] if topics[t] == _REPORTED]
+        ticket.related_topics = [t for t in ranked[1:] if topics[t] >= _REPORTED]
 
-    has_problem = _REPORTED in topics.values()
-    ticket.type = _classify(caller_text, has_problem, is_technical=bool(ticket.unit))
+    is_technical = bool(ticket.unit) and ticket.topic not in rules.NOT_FAULTS
+    ticket.type = _classify(caller_text, has_problem, is_technical)
     ticket.title = " - ".join(
         filter(None, [ticket.car_park, f"{ticket.topic}: {ticket.type.lower()}"])
     )
@@ -59,11 +64,6 @@ def build(turns: list[tuple[str, str]]) -> Ticket:
     ticket.note = _note(caller_text, ticket.related_topics)
     ticket.hold_reason = _hold_reason(ticket)
     return ticket
-
-
-def normalize(text: str) -> str:
-    text = text.replace("İ", "i").replace("I", "ı").lower()
-    return text.translate(str.maketrans("âîû", "aiu"))
 
 
 def _matches(pattern: str, text: str) -> bool:

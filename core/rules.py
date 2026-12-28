@@ -37,18 +37,22 @@ TOPICS: dict[str, tuple[str | None, str]] = {
     "Yazılım ve entegrasyon": (
         INFORMATION_SYSTEMS, r"yazılım|entegrasyon|program|servis bağlantı|rapor ekran",
     ),
+    "İndirimli ve ücretsiz statü": (
+        INFORMATION_SYSTEMS, r"indirim|ücretsiz (?:yararlan|statü|park|geçiş|otopark)",
+    ),
     "Ücret itirazı": (None, r"fazla ücret|fazla para|yanlış ücret|ücret itiraz|iade"),
     "Personel": (None, r"personel|görevli|kaba davran"),
     "Araç hasarı": (None, r"çizil|çarp|hasar|göçük"),
 }
 OTHER_TOPIC = "Diğer"
+NOT_FAULTS = {"İndirimli ve ücretsiz statü"}
 
 PROBLEM = (
     r"açılm[aıiu]|çalışm[aıiu]|bozu[kl]|arıza|hata|alınamad|alınmad|görünm[eiüu]|"
     r"okum[aıu]|okuyam|okunm|tanım[aıi]|gelm[ei]|gitm[ei]|yapam|yapılam|giremi|girilem|"
     r"bağlanm|bağlanam|kopuyor|koptu|kesil|kesik|dondu|donuyor|kapan|çekm[ei]|yanlış|"
     r"iki kez|iki kere|yüklenm|yazdırm|basm[ıi]yor|çökt|çöküyor|sorun|kaba|çizil|çarp|"
-    r"hasar|fazla"
+    r"hasar|fazla|ücret alındı|ücret isten|ödeme isten|yararlanam"
 )
 URGENT = (
     r"çıkam[ıi]yor|çıkamad|mahsur|arkamda|kuyruk|acil|kaza|yaralı|yangın|"

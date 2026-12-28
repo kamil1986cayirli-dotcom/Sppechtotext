@@ -1,20 +1,21 @@
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
+
+from core.text import normalize, sentence_case
 
 SUBJECT = re.compile(r"(\d+-\d+)\s+nolu\s+çözüm merkezi başvurunuz hakkında", re.IGNORECASE)
 
-_CONTENT_LABEL = re.compile(
-    r"^\s*(?:başvuru|talep|şikayet|şikâyet)?\s*"
-    r"(?:detayı|detay|içeriği|içerik|metni|açıklaması|açıklama|konusu ve içeriği)\s*:\s*(.*)$",
-    re.IGNORECASE,
+# ad, tckn, doğum tarihi, iletişim ve güvenlik no kaydedilmiyor
+KEPT = (
+    "başvuru no", "dış birim numarası", "başvuru tarihi", "çözüm süresi", "birim", "konu", "ilçe",
+    "mahalle", "cadde", "sokak", "kapı no", "daire no", "adres", "şehir rehberi linki",
+    "olay tarihi", "plaka", "hat no", "otobüs numarası", "sözleşme numarası",
+    "başvuru açıklaması", "özet", "notlar",
 )
-_LABEL = re.compile(r"^\s*[A-ZÇĞİÖŞÜ][\w .\-/]{1,38}\s*:(?:\s|$)")
-_BOILERPLATE = re.compile(
-    r"^\s*(?:sayın\b.*|merhaba,?|iyi günler,?|saygılarımızla.*|saygılarımla.*|bilgilerinize.*|"
-    r"bu e-?posta.*|bu mesaj.*|lütfen bu e-?posta.*|.*gizlilik.*|-{2,}.*|_{2,}.*)$",
-    re.IGNORECASE,
-)
+PERSONAL = ("ad", "soyad", "tckn", "doğum tarihi", "güvenlik no", "iletişim bilgisi")
+_LINE = re.compile(r"^\s*([^:\n]{2,70}?)\s*:[ \t]*(.*)$")
 
 
 class ComplaintError(ValueError):
@@ -24,39 +25,87 @@ class ComplaintError(ValueError):
 @dataclass(frozen=True)
 class Complaint:
     reference: str
-    subject: str
     body: str
     text: str
+    category: str = ""
+    district: str = ""
+    plate: str = ""
+    due_at: str = ""
+
+    @property
+    def subject(self) -> str:
+        return f"{self.reference} Nolu Çözüm Merkezi Başvurunuz Hakkında"
 
 
-def parse(subject: str, body: str) -> Complaint:
+def parse(body: str, subject: str = "") -> Complaint:
+    if re.search(r"<(?:html|body|div|p|br|table)\b", body, re.IGNORECASE):
+        body = html_to_text(body)
+    fields = read_fields(body)
+    reference = fields.get("başvuru no", "")
+    if not re.fullmatch(r"\d+-\d+", reference):
+        raise ComplaintError("BAŞVURU NO alanı bulunamadı. E-postanın tamamını yapıştırın.")
     match = SUBJECT.search(subject)
-    if not match:
-        raise ComplaintError("Konu satırı Çözüm Merkezi başvuru biçiminde değil.")
-    is_html = re.search(r"<(?:html|body|div|p|br|table)\b", body, re.IGNORECASE)
-    plain = html_to_text(body) if is_html else body
-    plain = plain.replace("\r\n", "\n").strip()
-    if not plain:
-        raise ComplaintError("E-posta gövdesi boş.")
-    return Complaint(match.group(1), subject.strip(), plain, extract_content(plain))
+    if subject and (not match or match.group(1) != reference):
+        raise ComplaintError("Konu satırı başvuru numarasıyla uyuşmuyor.")
+
+    category = fields.get("konu", "")
+    text = fields.get("başvuru açıklaması") or fields.get("özet") or category
+    if not text:
+        raise ComplaintError("BAŞVURU AÇIKLAMASI alanı boş.")
+    return Complaint(
+        reference=reference,
+        body="\n".join(f"{name.replace('i', 'İ').upper()}: {fields[name]}"
+                       for name in KEPT if fields.get(name)),
+        text=sentence_case(text),
+        category=category,
+        district=sentence_case(fields.get("ilçe", "")).title(),
+        plate=_format_plate(fields.get("plaka", "")),
+        due_at=_due_date(fields.get("başvuru tarihi", ""), fields.get("çözüm süresi", "")),
+    )
 
 
-def extract_content(body: str) -> str:
-    lines = body.split("\n")
-    for index, line in enumerate(lines):
-        if match := _CONTENT_LABEL.match(line):
-            content = [match.group(1)]
-            for following in lines[index + 1:]:
-                if _LABEL.match(following) or _BOILERPLATE.match(following):
-                    break
-                content.append(following)
-            if text := _join(content):
-                return text
-    return _join(x for x in lines if not _BOILERPLATE.match(x) and not _LABEL.match(x)) or body
+def read_fields(body: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    current = None
+    for line in body.replace("\xa0", " ").splitlines():
+        match = _LINE.match(line)
+        label = _label(match.group(1)) if match else None
+        if label:
+            current, value = label, match.group(2)
+        else:
+            value = line
+        if current in KEPT:
+            fields[current] = re.sub(r"\s+", " ", f"{fields.get(current, '')} {value}").strip()
+    return fields
 
 
-def _join(lines) -> str:
-    return re.sub(r"\s+", " ", " ".join(lines)).strip()
+def description(body: str) -> str:
+    fields = read_fields(body)
+    return fields.get("başvuru açıklaması") or fields.get("özet") or fields.get("konu", "")
+
+
+def _label(raw: str) -> str | None:
+    name = re.sub(r"\s+", " ", normalize(raw)).strip()
+    if name in KEPT or name in PERSONAL:
+        return name
+    return "iletişim bilgisi" if name.startswith("iletişim bilgisi") else None
+
+
+def _format_plate(raw: str) -> str:
+    compact = re.sub(r"[^0-9A-Z]", "", raw.upper())
+    match = re.fullmatch(r"(\d{2})([A-Z]{1,3})(\d{2,5})", compact)
+    return " ".join(match.groups()) if match else raw.strip()
+
+
+def _due_date(applied_at: str, days: str) -> str:
+    match = re.match(r"\d{2}\.\d{2}\.\d{4}", applied_at)
+    if not match or not days.isdecimal():
+        return ""
+    try:
+        start = datetime.strptime(match.group(), "%d.%m.%Y")
+    except ValueError:
+        return ""
+    return (start + timedelta(days=int(days))).date().isoformat()
 
 
 def html_to_text(html: str) -> str:

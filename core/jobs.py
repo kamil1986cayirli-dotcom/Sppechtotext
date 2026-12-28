@@ -46,6 +46,9 @@ class Job:
     plate: str
     car_park: str
     note: str
+    category: str
+    district: str
+    due_at: str
     status: str
     resolution: str
     reply: str
@@ -70,6 +73,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     plate TEXT NOT NULL,
     car_park TEXT NOT NULL,
     note TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    district TEXT NOT NULL DEFAULT '',
+    due_at TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL,
     resolution TEXT NOT NULL DEFAULT '',
     reply TEXT NOT NULL DEFAULT '',
@@ -78,6 +84,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at TEXT NOT NULL
 )
 """
+_ADDED_COLUMNS = {"source": MAIL, "category": "", "district": "", "due_at": ""}
 _COLUMNS = ", ".join(f.name for f in fields(Job))
 
 
@@ -88,15 +95,25 @@ class JobStore:
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(_SCHEMA)
-            if "source" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
-                db.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT '153'")
+            existing = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+            for name, default in _ADDED_COLUMNS.items():
+                if name not in existing:
+                    db.execute(
+                        f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'"
+                    )
 
     def create(self, complaint: Complaint) -> tuple[Job, bool]:
-        ticket = ticketing.build([("", complaint.text)])
+        ticket = ticketing.build([("", complaint.text)], complaint.category)
+        ticket.plate = complaint.plate or ticket.plate
+        if complaint.district and not ticket.car_park:
+            ticket.title = f"{complaint.district} - {ticket.title}"
         ticket.description = complaint.body
         ticket.note = ticket.note if ticket.unit else (ticket.hold_reason or ticket.note)
         with self._connect() as db:
-            created = self._insert(db, MAIL, complaint.reference, complaint.subject, ticket)
+            created = self._insert(
+                db, MAIL, complaint.reference, complaint.subject, ticket,
+                category=complaint.category, district=complaint.district, due_at=complaint.due_at,
+            )
             row = db.execute(
                 f"SELECT {_COLUMNS} FROM jobs WHERE reference = ?", (complaint.reference,)
             ).fetchone()
@@ -108,11 +125,14 @@ class JobStore:
             db.execute("UPDATE jobs SET reference = ? WHERE id = ?", (f"K-{job_id:03d}", job_id))
         return self.get(job_id)
 
-    def _insert(self, db, source: str, reference: str, subject: str, ticket: Ticket) -> int | None:
+    def _insert(
+        self, db, source: str, reference: str, subject: str, ticket: Ticket, **extra: str
+    ) -> int | None:
         now = _now()
         values = {
             "source": source, "reference": reference, "subject": subject,
-            "status": Status.OPEN, "created_at": now, "updated_at": now, **_ticket_values(ticket),
+            "status": Status.OPEN, "created_at": now, "updated_at": now,
+            **_ticket_values(ticket), **extra,
         }
         cursor = db.execute(
             f"INSERT INTO jobs ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})"

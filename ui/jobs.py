@@ -15,15 +15,16 @@ def run(action, *args) -> None:
 
 def render_mail_form(store: JobStore) -> None:
     with st.form("mail", border=False):
-        subject = st.text_input(
-            "Konu", placeholder="1-00000000000 Nolu Çözüm Merkezi Başvurunuz Hakkında"
+        body = st.text_area(
+            "E-posta metni", height=220,
+            placeholder="BAŞVURU NO ile başlayan metnin tamamını yapıştırın",
         )
-        body = st.text_area("E-posta metni", height=180)
+        st.caption("Ad, TCKN, doğum tarihi, iletişim bilgisi ve güvenlik no kaydedilmez.")
         submitted = st.form_submit_button("İş aç", type="primary")
     if not submitted:
         return
     try:
-        job, created = store.create(complaint.parse(subject, body))
+        job, created = store.create(complaint.parse(body))
     except complaint.ComplaintError as error:
         st.error(str(error))
         return
@@ -105,7 +106,8 @@ def render_details(store: JobStore, job: Job) -> None:
 def render_job(store: JobStore, job: Job) -> None:
     st.subheader(job.title)
     details = [f"{job.source} {job.reference}", job.status, job.unit or "Şeflik seçilmedi",
-               f"{job.priority} öncelik", job.car_park, job.plate]
+               f"{job.priority} öncelik", job.car_park or job.district, job.plate,
+               job.due_at and f"Son tarih {export.day(job.due_at)}"]
     st.caption(" · ".join(filter(None, details)))
     left, right = st.columns(2, gap="large")
     with left:
@@ -153,8 +155,8 @@ def render(store: JobStore) -> None:
     table = st.dataframe(
         [
             {"No": j.reference, "Kaynak": j.source, "Durum": j.status,
-             "Şeflik": j.unit or "Seçilmedi", "Öncelik": j.priority, "Konu": j.topic,
-             "Özet": j.summary}
+             "Şeflik": j.unit or "Seçilmedi", "Öncelik": j.priority,
+             "Son tarih": export.day(j.due_at), "Konu": j.topic, "Özet": j.summary}
             for j in jobs
         ],
         hide_index=True, use_container_width=True, on_select="rerun",
