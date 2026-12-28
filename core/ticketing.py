@@ -6,6 +6,7 @@ from core import rules
 TYPES = ["Arıza", "Şikâyet", "Arıza ve şikâyet", "Talep", "Bilgi"]
 PRIORITIES = ["Yüksek", "Normal"]
 OPERATOR = "Operatör"
+SUMMARY_SENTENCES = 2
 
 _MENTIONED, _REPORTED = 1, 2
 
@@ -21,6 +22,7 @@ class Ticket:
     car_park: str = ""
     plate: str = ""
     title: str = ""
+    summary: str = ""
     description: str = ""
     note: str = ""
     hold_reason: str = ""
@@ -59,6 +61,7 @@ def build(turns: list[tuple[str, str]]) -> Ticket:
     ticket.title = " - ".join(
         filter(None, [ticket.car_park, f"{ticket.topic}: {ticket.type.lower()}"])
     )
+    ticket.summary = _summarize(caller)
     ticket.note = _note(caller_text, ticket.related_topics)
     ticket.hold_reason = _hold_reason(ticket)
     return ticket
@@ -117,6 +120,24 @@ def _find_car_park(text: str) -> str:
         if match := pattern.search(text):
             return match.group(1)
     return ""
+
+
+def _summarize(sentences: list[str]) -> str:
+    """Sorunu en iyi anlatan en fazla iki cümleyi özgün sırasıyla seçer."""
+    topics = "|".join(pattern for _, pattern in rules.TOPICS.values())
+
+    def weight(sentence: str) -> int:
+        text = normalize(sentence)
+        return (
+            2 * _matches(rules.PROBLEM, text)
+            + 2 * _matches(topics, text)
+            + _matches(rules.URGENT, text)
+            + _matches(rules.RECURRING, text)
+        )
+
+    ranked = sorted(range(len(sentences)), key=lambda i: -weight(sentences[i]))
+    chosen = [i for i in ranked[:SUMMARY_SENTENCES] if weight(sentences[i])] or ranked[:1]
+    return " ".join(sentences[i] for i in sorted(chosen))
 
 
 def _note(caller_text: str, related: list[str]) -> str:

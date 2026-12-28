@@ -3,9 +3,9 @@ setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
 
-python -c "import sys; sys.exit(sys.version_info < (3, 10))" 2>nul
+python -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>nul
 if errorlevel 1 (
-    echo HATA: Python 3.10 veya uzeri gerekli: https://www.python.org/downloads/
+    echo HATA: Python 3.11 veya uzeri gerekli: https://www.python.org/downloads/
     pause
     exit /b 1
 )

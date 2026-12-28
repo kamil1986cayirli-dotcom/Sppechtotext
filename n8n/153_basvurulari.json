@@ -1,0 +1,173 @@
+{
+  "name": "153 Başvuruları",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "153 E-postası Geldi",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "format": "simple",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\", [\"FROM\", \"cozummerkezi@ibb.gov.tr\"]]"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "İş Aç",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:8600/complaints",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender: $json.from, subject: $json.subject, body: $json.textPlain || $json.textHtml }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "n3",
+      "name": "5 Dakikada Bir",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Onaylı Cevapları Al",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:8600/replies/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Cevabı Gönder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        520,
+        240
+      ],
+      "parameters": {
+        "fromEmail": "degistirin@example.com",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Gönderildi İşaretle",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:8600/jobs/{{ $('Onaylı Cevapları Al').item.json.id }}/sent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "153 E-postası Geldi": {
+      "main": [
+        [
+          {
+            "node": "İş Aç",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5 Dakikada Bir": {
+      "main": [
+        [
+          {
+            "node": "Onaylı Cevapları Al",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Onaylı Cevapları Al": {
+      "main": [
+        [
+          {
+            "node": "Cevabı Gönder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cevabı Gönder": {
+      "main": [
+        [
+          {
+            "node": "Gönderildi İşaretle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
